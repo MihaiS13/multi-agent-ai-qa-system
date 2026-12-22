@@ -136,6 +136,69 @@ Agent implementations must not depend directly on a single LLM provider.
 
 The initial provider will be selected during implementation based on availability, structured output support, tool calling capabilities, compatibility, and cost.
 
+The Phase 2 foundation exposes `ai_qa.config.Settings` and the synchronous
+`ai_qa.llm.LLMProvider` protocol. Instantiate settings when configuring an adapter.
+Environment variables override the working directory's `.env` file. See
+[.env.example](../.env.example) for names and defaults. Providers that require a
+key must check for it before sending requests.
+
+No live adapter is wired into the CLI yet. Request timeouts, retries and API error
+handling will be enforced by the first adapter.
+
+#### Conversation history and tool proposals
+
+The caller supplies the complete ordered history in `LLMRequest.messages` on
+each turn. Adapters keep no hidden conversation state. The `role` field selects
+a system, user, assistant or tool-result message. For single-turn requests,
+`LLMRequest(prompt=..., system_prompt=...)` expands to an optional system message
+and one user message. Only messages are stored and serialized. Mixing the two
+input forms is invalid.
+
+Text and structured generation retain their typed outputs. `generate_with_tools`
+returns an `LLMResponse[AssistantMessage]` with text, proposed calls, or both.
+Token counts may be absent. Each proposal needs a nonblank ID unique within the
+history. Append the assistant message and one tool result per ID to a new request.
+Parallel results may arrive in any order. Request validation rejects unknown,
+repeated or missing results and intervening turns while calls are pending.
+Keep each proposal and its results together if trimming history.
+
+For example, a caller can supply these turns in sequence. The tool results are
+illustrative and assume separate authorization.
+
+| Role | Content or proposed action | Call ID |
+|---|---|---|
+| system | Check the catalog | |
+| user | cart | |
+| assistant | Propose `lookup(query="cart")` | c1 |
+| tool | item-7 | c1 |
+| assistant | Propose `lookup(query="item-7")` | c2 |
+| tool | In stock | c2 |
+| assistant | In stock | |
+
+Validation responsibilities follow FR-006 and FR-018.
+
+- `ToolDefinition` uses `jsonschema.Draft202012Validator.check_schema` to check
+  the schema against the JSON Schema Draft 2020-12 meta-schema, including nested
+  schemas and composition keywords. The common contract requires a nonempty
+  schema dictionary. An explicit top-level `type` must allow objects because
+  tool arguments are dictionaries. This check does not establish that an object
+  satisfies every constraint or that external references resolve.
+- Each adapter must verify compatibility with its supported schema dialect
+  before advertising the tool.
+- A model proposal never grants permission. Before execution, the authorization
+  and execution layer must check the caller's permissions, tool allowlist and
+  execution limits, then validate arguments against the advertised schema.
+  Treat returned data as untrusted. Matching an ID only establishes correlation.
+
+Conversation models and tool definitions remain mutable. Every concrete adapter
+must call `request, tools = revalidate_request(request, tools)` from `ai_qa.llm`
+before each outbound API attempt, including retries. Omit the tools argument for
+text and structured generation. The helper rebuilds the request and definitions
+from their current data, checking nested fields, call/result associations and
+tool schemas again. Construct the outbound payload only from the returned copies.
+If validation fails, stop before sending anything. The protocol cannot enforce
+this step by itself. Each future adapter needs tests for this behavior.
+
 ### 4.5 Knowledge Layer
 
 Provides project-specific knowledge through RAG.
