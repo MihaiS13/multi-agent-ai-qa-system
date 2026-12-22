@@ -12,7 +12,7 @@ from .models import (
     ToolResultMessage,
     UserMessage,
 )
-from .provider import LLMProvider, revalidate_request
+from .provider import LLMProvider, create_provider, revalidate_request
 
 __all__ = [
     "AssistantMessage",
@@ -26,5 +26,6 @@ __all__ = [
     "ToolDefinition",
     "ToolResultMessage",
     "UserMessage",
+    "create_provider",
     "revalidate_request",
 ]

@@ -4,6 +4,9 @@ from typing import Protocol
 
 from pydantic import BaseModel
 
+from ai_qa.config import Settings
+
+from .errors import ConfigurationError
 from .models import AssistantMessage, LLMRequest, LLMResponse, Text, ToolDefinition
 
 
@@ -40,3 +43,12 @@ class LLMProvider(Protocol):
     ) -> LLMResponse[AssistantMessage]:
         """Return an assistant turn without executing proposals or retaining history."""
         ...
+
+
+def create_provider(settings: Settings) -> LLMProvider:
+    """Construct only the requested provider."""
+    if settings.llm_provider.casefold() == "gemini":
+        from .gemini import GeminiProvider
+
+        return GeminiProvider(settings)
+    raise ConfigurationError("Unsupported LLM_PROVIDER. Expected gemini.")

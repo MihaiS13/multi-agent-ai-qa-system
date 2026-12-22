@@ -134,16 +134,98 @@ Responsibilities:
 
 Agent implementations must not depend directly on a single LLM provider.
 
-The initial provider will be selected during implementation based on availability, structured output support, tool calling capabilities, compatibility, and cost.
-
 The Phase 2 foundation exposes `ai_qa.config.Settings` and the synchronous
 `ai_qa.llm.LLMProvider` protocol. Instantiate settings when configuring an adapter.
 Environment variables override the working directory's `.env` file. See
 [.env.example](../.env.example) for names and defaults. Providers that require a
 key must check for it before sending requests.
 
-No live adapter is wired into the CLI yet. Request timeouts, retries and API error
-handling will be enforced by the first adapter.
+#### Gemini Developer API
+
+The first adapter is `ai_qa.llm.gemini.GeminiProvider`. It uses the official
+[Google Gen AI Python SDK](https://googleapis.github.io/python-genai/)
+(`google-genai>=3.12,<4`) and its synchronous GenerateContent API. The CLI
+does not initiate generation. Set `LLM_PROVIDER=gemini`, `LLM_MODEL` and
+`LLM_API_KEY` locally. Call `create_provider(Settings())` from `ai_qa.llm` with
+`Settings` imported from `ai_qa.config`. Close the Gemini provider after use.
+Callers own any injected client.
+
+- Leading system messages become system instruction parts. Later system messages
+  are rejected. User and assistant turns map to Gemini user and model content.
+- Use `generate_with_tools` throughout a tool conversation. Keep the returned
+  assistant message intact, including its opaque, sensitive `continuation`.
+  This field preserves the SDK content, part boundaries, call IDs and
+  [thought signatures](https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures).
+  Future observability code must redact this field from logs, traces and
+  diagnostic output, including serialized request dumps. Checkpoints must
+  securely preserve the full continuation for authorized resumption. Apply
+  redaction to diagnostic copies only. These controls belong to the
+  observability and checkpoint persistence phases.
+  The adapter checks visible text and proposals against the stored
+  turn before replay. A tool turn without this metadata cannot be reconstructed
+  safely. Plain text and structured outputs do not carry replay metadata.
+- If Gemini omits a call ID, a local UUID associates the result without sending
+  a synthetic ID to Gemini. Parallel results form a single user turn in original
+  call order. Each function response carries the original name and available
+  wire ID. Non-object results are wrapped in a `result` field. Automatic function
+  execution and SDK continuation requests are disabled. Partial calls, non-text
+  media and incomplete generations are rejected. The synchronous adapter
+  requires `STOP` even when content is present. The SDK permits an absent
+  [finish reason](https://ai.google.dev/api/generate-content#Candidate),
+  which indicates that generation has not stopped.
+- Structured generation sends the Pydantic JSON schema with the JSON MIME type
+  and validates returned text with the original model. Tool declarations use
+  `parameters_json_schema`. Gemini supports a
+  [subset of JSON Schema](https://ai.google.dev/gemini-api/docs/generate-content/structured-output).
+  At every inline Draft 2020-12 schema location the adapter rejects `allOf`
+  and `oneOf`. It also rejects `anyOf` with a sibling `type`. It leaves property
+  names, defaults, examples and other instance data untouched. The adapter
+  does not fetch external references. The service may reject or ignore other
+  constraints. Always validate arguments locally before authorizing execution.
+- Before every attempt Gemini calls `revalidate_request` and maps only the
+  returned copies. The SDK timeout is `LLM_TIMEOUT_SECONDS` rounded up to
+  milliseconds. SDK attempts are limited to one. The adapter retries timeouts,
+  transient network failures and HTTP 408, 429, 500, 502, 503 and 504 up to
+  `LLM_MAX_RETRIES` times. Delays double from 0.5 seconds to an 8-second cap.
+  Authentication, permission, unsupported requests and invalid outputs fail
+  immediately. Callers handle exceptions from `ai_qa.llm.errors`.
+- Usage counts are optional. Request IDs from HTTP headers are separate from
+  Gemini response IDs. The configured model identifies the request when the
+  service omits its model version.
+
+#### Optional live Gemini smoke check
+
+Unit tests use fake clients and an in-memory SDK transport. They establish no
+live availability, pricing or quota guarantees. Before opting in, verify access
+and pricing for the configured model and obtain explicit authorization for live
+generation. From the repository root in PowerShell, run
+
+```powershell
+.\.venv\Scripts\python.exe scripts\gemini_smoke.py --live --operation metadata
+```
+
+The metadata operation makes one authenticated model lookup without generation.
+It reports whether the returned action list includes `generateContent`. This
+does not establish remaining quota, pricing or permission to generate.
+Select `text` or `structured` for one potentially billable generation request.
+Omitting `--operation` selects `both`, running text then structured generation.
+For a separate two-turn tool check, run
+
+```powershell
+.\.venv\Scripts\python.exe scripts\gemini_smoke.py --live --operation tools
+```
+
+This makes at most two potentially billable generation requests. The first
+must propose exactly one `get_test_environment_status` call for `staging`.
+The script validates its ID, name and arguments before reading a fixed local
+fixture. It sends the original assistant turn and correlated result back to
+Gemini. The final reply must contain only the returned status, ignoring outer
+whitespace. Extra calls fail the check. No real environment is queried.
+
+Each operation disables retries and reports elapsed time and SDK attempt count.
+The timeout applies to individual transport phases. A server timeout means HTTP
+408 or 504. Client timeouts identify connect, read, write, pool or unknown phase.
+Diagnostics omit raw exceptions, payloads, headers and credentials.
 
 #### Conversation history and tool proposals
 
@@ -774,7 +856,7 @@ Generated artifacts, local vector database files, secrets, and virtual environme
 
 The following decisions will be finalized during implementation:
 
-- Initial LLM provider and model
+- Deployment model selection, availability and cost
 - Embedding model
 - Exact dependency versions
 - Checkpoint persistence implementation

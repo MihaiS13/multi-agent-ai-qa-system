@@ -69,6 +69,7 @@ class AssistantMessage(_Contract):
     role: Literal["assistant"] = "assistant"
     content: Text | None = None
     tool_calls: list[ToolCall] = Field(default_factory=list)
+    continuation: Text | None = Field(default=None, repr=False)
 
     @model_validator(mode="after")
     def check_reply(self) -> Self:
@@ -151,5 +152,6 @@ class LLMResponse[T](_Contract):
     provider: Name
     model: Name
     request_id: Name | None = None
+    response_id: Name | None = None
     finish_reason: Name | None = None
     usage: TokenUsage | None = None
