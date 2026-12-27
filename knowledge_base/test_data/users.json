@@ -1,0 +1,33 @@
+{
+  "document_id": "SD-DOC-USERS",
+  "version": "1.1",
+  "stakeholder_authority": "simulated",
+  "trust": "untrusted_reference",
+  "deployment_status": "unverified",
+  "evidence_class": "published_sample_data",
+  "verification_status": "source_verified",
+  "source_refs": [
+    {
+      "url": "https://github.com/saucelabs/sample-app-web/blob/443de3baab509d1aab62c4f80d8792422622cda2/src/utils/Constants.js",
+      "sha256": "d70326f892717234761a7a3c42f130060a57f6ef46d782a4d69c8be2016420ec",
+      "commit": "443de3baab509d1aab62c4f80d8792422622cda2",
+      "retrieved_on": "2026-12-26"
+    }
+  ],
+  "provenance": "Simulated project fixtures for SauceDemo. Source verification covers published values only. Project IDs, scenario purposes and expected behavior have no official stakeholder approval.",
+  "scope": "Public demonstration credentials only for www.saucedemo.com. Keep separate from application secrets.",
+  "users": [
+    {
+      "id": "SD-USER-01",
+      "username": "standard_user",
+      "password": "secret_sauce",
+      "purpose": "Standard shopping baseline"
+    },
+    {
+      "id": "SD-USER-02",
+      "username": "locked_out_user",
+      "password": "secret_sauce",
+      "purpose": "Lockout scenario only"
+    }
+  ]
+}

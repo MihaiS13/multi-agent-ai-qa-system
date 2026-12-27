@@ -1,0 +1,82 @@
+{
+  "document_id": "SD-DOC-PRODUCTS",
+  "version": "1.1",
+  "stakeholder_authority": "simulated",
+  "trust": "untrusted_reference",
+  "deployment_status": "unverified",
+  "evidence_class": "published_sample_data",
+  "verification_status": "source_verified",
+  "source_refs": [
+    {
+      "url": "https://github.com/saucelabs/sample-app-web/blob/443de3baab509d1aab62c4f80d8792422622cda2/src/utils/InventoryData.js",
+      "sha256": "5e3d7addcc15688fb5327675c75b2bed278e6f9ff432de05bc57c5642c773d47",
+      "commit": "443de3baab509d1aab62c4f80d8792422622cda2",
+      "retrieved_on": "2026-12-26"
+    }
+  ],
+  "provenance": "Simulated project fixtures for SauceDemo. Source verification covers published values only. Project IDs, scenario purposes and expected behavior have no official stakeholder approval.",
+  "price_unit": "Hundredths of the displayed dollar amount. Source IDs are snapshot references, not UI selectors.",
+  "image_identity": "image_asset_id is the source image_url filename. The asset hash covers the original JPEG bytes. Deployment URLs, transformations and successful rendering remain unverified.",
+  "products": [
+    {
+      "id": "SD-PROD-01",
+      "source_id": 0,
+      "name": "Sauce Labs Bike Light",
+      "price_cents": 999,
+      "description": "A red light isn't the desired state in testing but it sure helps when riding your bike at night. Water-resistant with 3 lighting modes, 1 AAA battery included.",
+      "image_asset_id": "bike-light-1200x1500.jpg",
+      "image_source_url": "https://github.com/saucelabs/sample-app-web/blob/443de3baab509d1aab62c4f80d8792422622cda2/src/assets/img/bike-light-1200x1500.jpg",
+      "image_sha256": "3501fbf253392f66ffafb41c2cc10186a5c4ff844eb4f3ac7873f4ee3ea4fba7"
+    },
+    {
+      "id": "SD-PROD-02",
+      "source_id": 1,
+      "name": "Sauce Labs Bolt T-Shirt",
+      "price_cents": 1599,
+      "description": "Get your testing superhero on with the Sauce Labs bolt T-shirt. From American Apparel, 100% ringspun combed cotton, heather gray with red bolt.",
+      "image_asset_id": "bolt-shirt-1200x1500.jpg",
+      "image_source_url": "https://github.com/saucelabs/sample-app-web/blob/443de3baab509d1aab62c4f80d8792422622cda2/src/assets/img/bolt-shirt-1200x1500.jpg",
+      "image_sha256": "fc4ddd06519afdb286e1642ba071da3495841c75908e78230084d442df8adbeb"
+    },
+    {
+      "id": "SD-PROD-03",
+      "source_id": 2,
+      "name": "Sauce Labs Onesie",
+      "price_cents": 799,
+      "description": "Rib snap infant onesie for the junior automation engineer in development. Reinforced 3-snap bottom closure, two-needle hemmed sleeved and bottom won't unravel.",
+      "image_asset_id": "red-onesie-1200x1500.jpg",
+      "image_source_url": "https://github.com/saucelabs/sample-app-web/blob/443de3baab509d1aab62c4f80d8792422622cda2/src/assets/img/red-onesie-1200x1500.jpg",
+      "image_sha256": "1ce6da9368f6fb809a3e1488df6a6e3c290a3e8710ec6e0dc651bbe4de9279ba"
+    },
+    {
+      "id": "SD-PROD-04",
+      "source_id": 3,
+      "name": "Test.allTheThings() T-Shirt (Red)",
+      "price_cents": 1599,
+      "description": "This classic Sauce Labs t-shirt is perfect to wear when cozying up to your keyboard to automate a few tests. Super-soft and comfy ringspun combed cotton.",
+      "image_asset_id": "red-tatt-1200x1500.jpg",
+      "image_source_url": "https://github.com/saucelabs/sample-app-web/blob/443de3baab509d1aab62c4f80d8792422622cda2/src/assets/img/red-tatt-1200x1500.jpg",
+      "image_sha256": "c59c0e29b97b39ab838d4857ce8c25207d84fcd16fb537b9290e6bc699cae42a"
+    },
+    {
+      "id": "SD-PROD-05",
+      "source_id": 4,
+      "name": "Sauce Labs Backpack",
+      "price_cents": 2999,
+      "description": "carry.allTheThings() with the sleek, streamlined Sly Pack that melds uncompromising style with unequaled laptop and tablet protection.",
+      "image_asset_id": "sauce-backpack-1200x1500.jpg",
+      "image_source_url": "https://github.com/saucelabs/sample-app-web/blob/443de3baab509d1aab62c4f80d8792422622cda2/src/assets/img/sauce-backpack-1200x1500.jpg",
+      "image_sha256": "c69aa2c855808de7f7bed5932a703cd0a437b5665e351876e1bde05ffe6c67ab"
+    },
+    {
+      "id": "SD-PROD-06",
+      "source_id": 5,
+      "name": "Sauce Labs Fleece Jacket",
+      "price_cents": 4999,
+      "description": "It's not every day that you come across a midweight quarter-zip fleece jacket capable of handling everything from a relaxing day outdoors to a busy day at the office.",
+      "image_asset_id": "sauce-pullover-1200x1500.jpg",
+      "image_source_url": "https://github.com/saucelabs/sample-app-web/blob/443de3baab509d1aab62c4f80d8792422622cda2/src/assets/img/sauce-pullover-1200x1500.jpg",
+      "image_sha256": "dd8951ec56bdb79d850941466bbf3d5804ba38426934592dfd4c77052ef1216d"
+    }
+  ]
+}

@@ -208,6 +208,28 @@ Retrieve relevant project documentation and provide grounded context to downstre
 - Provide source references.
 - Avoid unsupported conclusions.
 
+### Compound requests and evidence sufficiency
+
+Split compound requirements into independently answerable parts. Enforce
+configured limits on the number of parts and total retrieval calls, including
+fallbacks. Report any parts left unprocessed when a limit is reached.
+
+Start each part with semantic search. Verify that cited excerpts directly
+support that part, including its conditions and required verification status.
+Check for conflicting evidence. A candidate or similarity score alone cannot
+establish support. Preserve the source and effective provenance of each claim.
+
+When semantic evidence is insufficient, the agent may try bounded hybrid
+retrieval for that part under the same admission and citation rules. Recheck
+sufficiency before using the results. Report unsupported and unresolved parts
+in `missing_information` and conflicts in `conflicting_information`. Never
+invent requirements or mark a partially supported request as fully resolved.
+Report operational failures separately.
+
+During Knowledge Agent implementation, evaluate this optional fallback
+against semantic-only retrieval on fresh cases. Measure per-part and complete
+coverage, unsupported returns, abstention, citation fidelity and added cost.
+
 ### Input
 
 - Original requirement
@@ -225,6 +247,7 @@ Expected fields:
 - query_id
 - retrieval_queries
 - retrieved_documents
+- fixture_results (separate exact-ID lookup outcomes under architecture section 8.3)
 - relevant_context
 - source_references
 - conflicting_information
@@ -240,6 +263,22 @@ Each retrieved document contains:
 - content
 - relevance_score, when available
 - document_version
+- record_id, when present
+- evidence_class, verification_status and deployment_status
+- stakeholder_authority, trust and resolved source_refs
+
+Every excerpt in relevant_context carries these effective fields, including
+section overrides. Retain claim-level attribution when summarizing. Report
+missing provenance as insufficient evidence. Simulated expectations never
+establish official stakeholder approval, and static source checks never
+establish deployed behavior.
+
+The controlled knowledge interface resolves requested fixture IDs separately
+from semantic retrieval. A found result includes the exact validated record,
+ID, path, version and document provenance. Report unknown IDs as `not_found`
+and malformed or duplicate data as `invalid_fixture` in missing_information.
+Never infer values from Markdown links. Expose only authorized context to
+other agents and use fixture references in place of passwords in prompts.
 
 ### Skill
 
@@ -247,7 +286,7 @@ Each retrieved document contains:
 
 ### Authorized Tools and Services
 
-- RAG retrieval service
+- Controlled retrieval service for Markdown search and read-only fixture lookup
 - ChromaDB
 - Embedding service
 - LLM provider, when required
@@ -454,6 +493,8 @@ The exact action and assertion schemas will be defined during implementation.
 ### Constraints
 
 - Must not invent business rules.
+- Must preserve fixture IDs and versions from validated lookup results. Flag
+  unresolved fixtures as blocking and never substitute a model-generated value.
 - Must not fabricate browser observations.
 - Must not generate unsupported expected results as confirmed behavior.
 - Must not execute tests.
@@ -612,6 +653,8 @@ The initial implementation does not require LLM-based execution decisions.
 - Execution configuration
 - Supported action registry
 - Authorized test data
+- Approved fixture references resolved by the test data manager. Missing,
+  changed or invalid fixtures block affected execution without a fallback.
 
 ### Output Contract
 
@@ -939,6 +982,6 @@ Agent autonomy will be introduced incrementally, with deterministic controls rem
 
 ## 18. Document Status
 
-**Version:** 1.0
+**Version:** 1.1
 
-**Status:** Initial Agent Specifications Baseline
+**Status:** Agent baseline with planned knowledge provenance and fixture lookup

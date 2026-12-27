@@ -174,11 +174,19 @@ Agents must distinguish documented expected behavior from observed application b
 
 ### Phase 3 — RAG
 
+**Complete. Quality gate verdict: APPROVED WITH DEFERRED ITEMS.**
+
 - Create the knowledge base.
 - Implement document loading and chunking.
 - Generate embeddings.
 - Configure ChromaDB.
 - Implement semantic retrieval and source tracking.
+- Validate deterministic fixture lookup, retrieval provenance and candidate limits.
+- Complete development evaluation and one frozen held-out measurement.
+
+Production uses BGE-base-en-v1.5 semantic search at 0.53 with 16 candidates
+and four results. AG-003 owns compound-query handling, per-part evidence
+checks and evaluation of optional hybrid fallback. See [technical debt](TECHNICAL_DEBT.md).
 
 ### Phase 4 — Agent Skills
 
@@ -284,6 +292,6 @@ The project is considered successful when:
 
 **Status:** In Development
 
-**Current Phase:** Project Planning and Development Environment Setup
+**Current Phase:** Phase 3 complete. Phase 4 (Agent Skills) awaits approval.
 
 **Target:** Deliver a functional, documented, and evaluated MVP by the end of December 2026.

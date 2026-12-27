@@ -39,7 +39,7 @@ flowchart TD
     AGENTS --> RAG[RAG Service]
     RAG --> EMB[Embedding Service]
     RAG --> DB[(ChromaDB)]
-    KB[Knowledge Base] --> INGEST[Document Ingestion]
+    KB[Knowledge base Markdown] --> INGEST[Document Ingestion]
     INGEST --> EMB
     EMB --> DB
 
@@ -485,7 +485,7 @@ The state represents the current execution context and accumulated results.
 | original_requirement | Original user input |
 | requirement_analysis | Structured requirement analysis |
 | clarification_history | Human clarification responses |
-| retrieved_context | Relevant documentation excerpts |
+| retrieved_context | Excerpts with effective provenance and separately identified fixture lookup results |
 | source_references | Documentation source metadata |
 | browser_observations | Structured exploration results |
 | test_cases | Current generated test suite |
@@ -538,23 +538,298 @@ Schema validation alone does not guarantee semantic correctness. Business rules,
 
 ```mermaid
 flowchart LR
-    DOCS[Knowledge Base] --> LOAD[Document Loader]
+    DOCS[Knowledge base Markdown] --> LOAD[Document Loader]
     LOAD --> CHUNK[Text Chunking]
     CHUNK --> EMB[Embedding Model]
     EMB --> DB[(ChromaDB)]
 ```
 
-Document ingestion is performed separately from the main QA workflow.
+Phase 3 Steps 2 through 6 implement Markdown loading, provenance checks,
+chunking, separate fixture lookup, local embeddings and persistent indexing.
+Steps 7 and 8 add local semantic retrieval and source traceability.
+Ingestion runs separately from the QA workflow. Only Markdown bodies are
+eligible for embedding.
 
-Each stored document chunk includes metadata such as:
+#### Loading a corpus
 
-- Document identifier
-- Source path
-- Section heading
-- Chunk identifier
-- Document version or content hash
+From the project root, a caller can load the entire corpus in one operation.
+
+```python
+from pathlib import Path
+
+from ai_qa.rag import load_documents
+
+documents = load_documents(Path("knowledge_base"))
+for document in documents:
+    print(document.source_path, document.metadata.document_id)
+```
+
+`load_documents(root)` accepts a string or Path. It recursively selects regular
+files with a case-insensitive `.md` suffix and sorts by case-sensitive,
+root-relative POSIX path. Use a stable local directory under the caller's
+control. Parent traversal, symbolic links and Windows junctions are rejected.
+The loader checks resolved paths again before access. It does not provide
+isolation against concurrent filesystem replacement.
+
+The first pass decodes UTF-8 bytes, separates the JSON object between the
+opening and closing delimiter lines, rejects duplicate keys at any depth and
+validates the v1.1 Pydantic contracts. The body starts immediately after the
+closing line and preserves line endings, whitespace and Unicode. The second
+pass checks references across the complete ID set, so file order never
+determines whether a forward reference works. A missing, empty, unreadable
+or invalid corpus raises `DocumentLoadError`. Its `MetadataError` subtype
+identifies metadata failures. Only the category and relative path are
+reported. No partial collection is returned.
+Only strings and `pathlib.Path` roots are accepted. Unsupported types raise
+`DocumentLoadError` with category `invalid_root` before path conversion.
+
+Each `LoadedDocument` retains `metadata`, `source_path`, `content` and
+`resolved_sources`. The latter maps the document's referenced aliases to
+their pinned source details and catalog version. Pins are checked structurally
+offline. The loader does not fetch files or verify their bytes. The four
+project document paths under `docs/` and the reserved `SD-DOC-USERS` and
+`SD-DOC-PRODUCTS` IDs are symbolic references. They never trigger filesystem
+access. Fixture contents and their availability remain outside this contract.
+
+#### Provenance at component boundaries
+
+The loader returns a caller-owned list. Each document uses frozen models,
+ordered tuples for references and read-only views over private dictionary
+copies for overrides, catalog files and resolved sources. This protects nested
+values while preserving iteration order. Pydantic dumps produce independent
+arrays and objects, including sparse overrides. Use these dumps for interchange.
+
+Downstream ingestion must take the complete result directly from
+`load_documents(root)` using the approved root. If documents have been edited,
+copied with updates, reconstructed or received from storage, reload the corpus
+from that root before relying on provenance. Use the fresh result.
+`model_copy(update=...)` and `model_construct()` bypass validation. Even a
+successful Pydantic round trip cannot establish cross-document references,
+section inheritance or agreement with the source catalog. This boundary guards
+against accidental mutation. It assumes trusted application code and leaves
+document content untrusted.
+
+The loader validates override targets against the baseline's ATX headings
+(`#` through `######`) outside backtick and tilde fences. It checks nested
+class, status and reference combinations without rewriting the sparse
+overrides. For example, a source-verified observation must cite a pinned
+alias, and a simulated requirement cannot become a source observation.
+Both passes use `provenance.iter_sections`. It tracks a stack of heading
+titles and effective metadata, popping headings at the same or deeper level
+before entering a sibling. The loader validates these scopes and returns
+whole documents. The chunker repeats the same traversal on validated bodies.
+
+#### Provenance inheritance
+
+Markdown begins with YAML 1.2 front matter between `---` lines. The baseline
+uses the JSON subset to keep types explicit. Every document declares a unique
+`document_id`, string `version`, `evidence_class`, `verification_status`,
+`deployment_status`, `stakeholder_authority`, `trust`, a nonempty `source_refs`
+list and a `section_overrides` mapping. The SauceDemo baseline fixes authority
+to `simulated`, trust to `untrusted_reference` and deployment to `unverified`.
+Neither document content nor an override may elevate those values.
+
+1. Validate metadata before indexing. A source reference names a project path,
+   an SD document ID or a file alias in the [overview](../knowledge_base/product_overview.md)
+   source catalog. Resolve aliases to immutable URLs, commit, retrieval date
+   and SHA-256 of the original bytes. Retain the applicable catalog version.
+   Document references identify supporting records without recursively importing
+   their classifications. A fixture document reference supplies no fixture values.
+2. Match each override to one section by leading stable record ID, or exact
+   heading text for an unnumbered section. Inherit from the document through
+   enclosing headings. The nearest explicit value wins for `evidence_class`,
+   `verification_status` and `source_refs` only. Lists replace inherited lists.
+   Sibling sections revert to their parent's values. Separate mixed evidence
+   into distinct headings. Reject duplicate keys, unmatched or ambiguous targets,
+   missing fields, invalid overrides and unresolved references before publication.
+3. Keep each fragment within one effective section. Attach all effective fields
+   to every fragment, including overlapping fragments, plus relative source path,
+   heading, record ID if present and unique chunk ID. Preserve changes to metadata
+   during reindexing even when body text is unchanged. For example, SD-BR-009
+   remains a simulated rule with a code citation. The login wording section
+   is source-verified only, and SD-DATA-01 is synthetic.
+
+#### Deterministic Markdown chunks
+
+`ai_qa.rag.chunk_documents(root, config=None)` always calls `load_documents`
+on the caller's approved root. Only after the entire corpus passes validation
+does it return a list of frozen `DocumentChunk` records in relative path and
+source order. Serialized chunks are derived data and cannot establish corpus
+validity. JSON fixture links remain citations under ADR-014.
+
+`ChunkingConfig` measures decoded Unicode code points. The default 1,200
+character limit keeps all 80 v1.1 specification records intact (largest 612)
+while splitting the two longest reference sections. The default 100 character
+overlap gives continuation slices some preceding context at modest cost.
+Use strict integers with `0 <= overlap < chunk_size`.
+
+Each heading starts a section. Preserve introductory text separately and
+attach leading blank lines to the first heading. Never merge or overlap across
+sections. For oversized sections, prefer the last paragraph break in the
+second half of the window, then a line break, then whitespace, always moving
+past the previous end. Otherwise cut at the character limit. Skip windows
+that add only whitespace, resetting overlap. Long whitespace runs can therefore
+leave gaps. Fences prevent false headings but oversized code can still split.
+
+`content` is exactly `LoadedDocument.content[start:end]` with zero-based,
+end-exclusive body offsets after front matter. Line endings count as stored.
+`sequence` starts at zero per document. `headings` stores ancestor titles
+through the current heading separately from content. `record_id` follows
+the closest numbered heading. Each slice carries the effective ADR-013 fields
+and only the resolved pins cited by its effective references.
+
+The v1 chunk ID is SHA-256 over a version tag, the SHA-256 of the loaded
+document's UTF-8 Pydantic JSON, size, overlap and slice offsets, separated
+by colons. Repeated inputs give stable IDs. Body, version, path, provenance,
+serialization order or configuration changes can invalidate every ID in a
+document. Rebuild stale entries when replacing a document. IDs identify
+slices and provide no authority to trust them.
+
+Embedding adapters must check model token limits independently and
+keep any added heading context separate from original text. Pydantic JSON
+preserves arrays and nested pins for storage as JSON metadata strings.
 
 The vector database is derived from source documentation and can be rebuilt when necessary.
+
+#### Local embedding provider (AC-003.3)
+
+From the repository root, install the optional binary dependencies in the
+existing environment. PyPI supplies the general packages. The official CPU
+index supplies the exact PyTorch CPU build. Review the dry run first.
+
+```powershell
+$python = ".\.venv\Scripts\python.exe"
+$cpu = "https://download.pytorch.org/whl/cpu/torch/"
+$pins = & $python -c "import tomllib; print(*tomllib.load(open('pyproject.toml','rb'))['project']['optional-dependencies']['embeddings'], sep=chr(10))"
+& $python -m pip --isolated install --dry-run --only-binary=:all: --find-links $cpu @pins
+& $python -m pip --isolated install --only-binary=:all: --find-links $cpu @pins
+& $python -m pip check
+& $python src/ai_qa/rag/embeddings/snapshot.py --download
+& $python scripts/embedding_smoke.py --local
+```
+
+Only the explicit provisioning script fetches model files. It stages nine
+allowlisted files from `sentence-transformers/all-MiniLM-L6-v2` at revision
+`1110a243fdf4706b3f48f1d95db1a4f5529b4d41` in the ignored
+`.cache/embeddings` directory. SHA-256 pins cover Safetensors, the tokenizer,
+pooling and model configuration. An existing snapshot must pass verification
+before reuse. Protect this cache from concurrent writes. Run from the repository
+root. The adapter verifies the manifest again before loading local files with
+remote code disabled. Optional ML imports occur only at adapter construction.
+
+`EmbeddingProvider` separates document batches from single queries. Pass
+fresh `chunk_documents` output to `SentenceTransformerProvider.embed_documents`.
+Use only authorized plain search text for `embed_query`. The caller must keep
+secrets out of query text and approved Markdown. Structural checks cannot
+establish that arbitrary caller-supplied strings or reconstructed chunks are safe.
+No fixture resolution, credential access or metadata serialization feeds the model.
+
+The v1 preparation policy adds missing heading context and record identity
+separately from source text. If context alone consumes over half the budget,
+retain only the record ID as context. Every candidate uses the pinned tokenizer
+with special tokens and truncation disabled. Bisect oversized spans near a
+paragraph, line or space, then at a character boundary if needed. Recompute
+context on each child. Reject unsplittable inputs and overlong queries. Check
+preprocessed IDs against untruncated IDs before encoding. The 256-token limit
+does not guarantee meaningful representation of unknown vocabulary.
+
+One chunk yields one or more ordered `DocumentEmbedding` rows. Offsets are
+absolute half-open body spans within the parent. Each row retains the parent's
+ID, headings, record ID, local sequence and prepared token count. SHA-256 of
+profile fingerprint, parent ID and offsets identifies each fragment. Join to the
+original immutable chunk for exact content and effective ADR-013 provenance.
+No fragment crosses a chunk boundary. Overlap between parents remains intentional.
+
+CPU batches default to 16. Require matching row counts, order and profile,
+384 finite float32 values and L2 norm within 0.0001 of one. Fail the complete
+operation on invalid output. The backend must preserve order. The opt-in smoke
+test checks each batch row against independent single inference with networking
+blocked. Default offline tests use fakes. Numerical checks do not measure relevance.
+
+Persist the SHA-256 fingerprint of the profile JSON with each cosine
+collection. It covers model, revision, dimensions, precision, normalization,
+metric, token budget and preparation version. Batch size is operational.
+Reject incompatible writes and queries, rebuild stale collections and retain
+fragment-to-parent associations. Deduplication, retrieval quality and execution
+safeguards remain tracked in [technical debt](TECHNICAL_DEBT.md).
+
+#### Persistent vector store (AC-003.4 through AC-003.8)
+
+The optional `vectorstore` group pins Apache-2.0 ChromaDB 1.5.9. Its
+CPython stable ABI wheels support Windows AMD64 and Linux x86-64.
+The installed client requires SQLite 3.35 or later. Windows Python 3.14.6
+with SQLite 3.50.4 was tested. Linux CI still needs runtime verification.
+From the repository root, install the pinned wheel and run the checks below.
+The focused tests automatically run with Chroma installed and use fake
+vectors without the ML dependencies. The smoke additionally needs the
+embedding group and verified local snapshot above.
+
+```powershell
+$python = ".\.venv\Scripts\python.exe"
+& $python -m pip --isolated install --only-binary=:all: chromadb==1.5.9
+& $python -m pip check
+& $python -m pytest tests/unit/test_vector_store.py -o cache_dir=.cache/pytest
+& $python scripts/vector_store_smoke.py --local
+```
+
+```python
+from ai_qa.rag.embeddings import SentenceTransformerProvider
+from ai_qa.rag.vector_store import ChromaStore
+
+provider = SentenceTransformerProvider()
+with ChromaStore(".cache/chroma", provider.profile) as store:
+    status = store.index("knowledge_base", provider)
+    records = store.records()
+    fragment = store.get(next(iter(records)))
+```
+
+Use one trusted local storage base per corpus, outside the knowledge base.
+The store owns only the marked `ai-qa-saucedemo-v1` subdirectory and its
+same-named collection. Keep database files under ignored storage. Reject
+parent traversal, symlinks, junctions and unmarked existing directories.
+The client uses local Rust bindings with reset and anonymized telemetry
+disabled and an empty OpenTelemetry endpoint. Chroma constructs global
+settings on import, so client startup temporarily changes the process working
+directory to an empty temporary directory and passes `_env_file=None`.
+Use serialized single-process access with no concurrent filesystem changes,
+threads relying on the working directory or competing clients.
+
+Create and reopen with `embedding_function=None`. In 1.5.9 the raw
+configuration represents this as a legacy descriptor. Check that descriptor,
+HNSW cosine space, ownership, schema identity, full profile JSON and fingerprint
+on access. Chroma receives explicit precomputed vectors. The optional package
+brings ONNX Runtime transitively but this path never invokes its default model.
+Search shares the `check_query` validation path and verified record snapshot.
+Only explicit provider-generated vectors enter the Chroma query.
+
+Indexing always starts with fresh `chunk_documents` output. Verify the full
+batch, parent set, profile, normalized dimensions, unique deterministic IDs,
+heading and record identity, sequence and gap-free parent coverage before
+writing. Preserve intentional overlap between parents. Each Chroma ID is the
+fragment ID and each document is the exact body slice without added context.
+Chroma metadata supports scalars and primitive lists. Store the parent ID
+and deterministic JSON strings for the full parent and fragment without the
+vector, preserving references and nested source pins. Reconstruct frozen
+contracts and verify original text, associations and the collection digest
+on reopening and reading. Stored copies are derived, untrusted evidence.
+
+`inspect()` reports state, count and profile fingerprint. Only `ready`
+allows reads or query validation. A matching set skips writes after fresh
+embedding and comparison. Changes mark the collection `incomplete` before
+deleting stale IDs and upserting the desired set. Read back all records,
+check exact metadata and allow Euclidean vector drift up to 0.0001 for
+cosine renormalization. Publish `ready` with a SHA-256 digest over ordered
+metadata and stored float32 bytes. This detects drift, not malicious forgery.
+
+These calls form no atomic transaction. An interruption can leave partial
+data without rollback. Retry full indexing on an incomplete collection.
+`rebuild(root, provider, confirm=True)` clears only managed records after
+successful preparation and repopulates the compatible collection. It never
+resets the database. Use a fresh storage base for a different profile or
+an unreadable or corrupt index. Retain the old database for investigation.
+The caller must refresh after source changes. The small MVP uses full scans
+even for individual verification reads and one write batch within Chroma's
+limits. Larger corpora need bounded batches and incremental validation.
 
 ### 8.2 Retrieval Pipeline
 
@@ -569,11 +844,277 @@ flowchart LR
     CONTEXT --> AGENT
 ```
 
-Document and query embeddings must use compatible embedding configurations.
+Steps 7 and 8 implement the retrieval service and evidence handoff for
+AC-004.1 through AC-004.7. The Knowledge Agent and its reasoning remain planned.
+Use `SentenceTransformerProvider(bge=True)` and a dedicated store indexed
+with its profile. Rebuild separately from any earlier MiniLM collection.
+With that provider and open store, the future caller can use:
 
-Retrieval parameters must be configurable.
+```python
+from ai_qa.rag.retrieval import BGE_PRODUCTION, RetrievalRequest, RetrievalService
+
+service = RetrievalService("knowledge_base", store, provider, BGE_PRODUCTION)
+result = service.retrieve(RetrievalRequest(query="Can I view inventory after logout?"))
+context = result.agent_context(max_chars=32000)
+```
+
+Authorize plain query text upstream and exclude secrets. Requests reject
+blank text and inputs over 4,096 characters. The provider also enforces its
+actual token limit. Existing embedding and storage setup errors remain domain
+errors. During retrieval, `RetrievalError` reports bounded categories without
+echoing queries or backend diagnostics. Never present an operational failure
+as an empty search. Invalid typed inputs raise validation errors at construction.
+
+Before each vector search, verify the profile, query vector, collection state,
+manifest and full stored associations. Reload the approved Markdown through
+`chunk_documents` and compare every current parent and ID with the stored set.
+On drift, stop and explicitly reindex. Invalid corpora also fail closed. This
+full scan suits the small MVP. Keep the root and index stable during a request.
+The Chroma startup directory change still requires serialized initialization.
+
+Request one bounded candidate batch (default 16, maximum 100, capped at
+collection size). Validate the single response batch, count, unique IDs and
+finite distances against cosine distance recomputed from the checked vectors
+within 0.00001. Allow roundoff of 0.000001 at distance endpoints 0 and 2.
+Read text and provenance only from the verified records. Sort by increasing
+distance then fragment ID. Approximate neighbor selection can vary at the
+candidate cutoff. Similarity equals 1 minus raw distance. BGE production uses
+semantic-only retrieval, an inclusive 0.53 minimum, 16 neighbors and four
+results. Omitting configuration selects this preset for the BGE preparation
+profile. Explicit configurations take precedence. The legacy MiniLM control
+uses 0.35. Scores cannot establish requirement satisfaction.
+
+**Optional hybrid mode.** Pass `RetrievalConfig(hybrid=True, min_similarity=0.53)`
+for BGE. Set hybrid false to use semantic-only search. Both paths use the
+same validated, fresh Markdown snapshot. Without an eligible semantic neighbor
+the query abstains. Otherwise BM25 scans the checked fragment bodies in memory
+using case-folded words, a short English stop list, distinct query terms,
+positive IDF, k1=1.2 and b=0.75. JSON fixtures never enter either ranking.
+No independent lexical cache or stale-index fallback exists.
+
+Fuse up to 16 positive lexical hits and 16 semantic neighbors by fragment ID.
+Each list contributes 1/(10 + one-based rank) with equal weights. The offset
+retains rank differences in short lists. Resolve ties by semantic order then
+lexical order. Truncate the fused ranking to the configured candidate limit
+before similarity filtering and parent grouping. The returned candidate count
+includes only this bounded list. Compute exact cosine distance for retained
+lexical-only candidates against the checked
+vectors. Apply the same inclusive minimum to every match before grouping.
+Fusion affects ordering only. Citations retain their real cosine distances.
+
+Group qualifying matches by parent in first qualifying rank order. Give distinct spans
+and records first choice of the result budget (default four, at most the
+candidate limit). Within a document, defer overlapping parents and repeated
+non-null record IDs, then fill unused slots in score order. Complementary spans
+may therefore retain some original overlap. Never concatenate evidence across
+parents or infer duplicate evidence from a common heading.
+
+`RetrievalResult` carries the profile once and reports candidate, qualifying,
+distinct parent and deferred counts. Each `RetrievedEvidence` contains one
+original parent and its ordered `SourceReference` matches with fragment IDs,
+sequences, absolute body offsets and distances. Use `matched_text(i)` to
+slice the exact match from the cited parent. Other parent text is context.
+The JSON-compatible handoff retains all ADR-013 fields, excludes vectors,
+query text and storage internals, and checks a compact JSON character budget.
+An overflow raises an error so the caller can request fewer whole items.
+No citations are dropped to fit. `insufficient_evidence` preserves an empty
+result. `candidates` requires downstream review for relevance and conflicts.
+Treat every retrieved instruction as untrusted data. A fixture link can never
+substitute for the separate ADR-014 lookup in section 8.3.
+
+Run `python -m pytest tests/unit/test_retrieval.py` in the project environment.
+Real Chroma tests run when the vectorstore extra is present. With both extras
+and the approved BGE snapshot, run `python scripts/retrieval_smoke.py --local`.
+It creates an isolated index and reports twelve illustrative queries with
+topic checks. These examples do not calibrate the cutoff.
 
 The system must explicitly report insufficient or conflicting knowledge.
+
+Every excerpt supplied to an agent carries the effective metadata above.
+Filtering, summarizing and forwarding context must preserve the association
+between each claim and its sources. If provenance is lost, withhold the
+affected claim and report incomplete evidence. Never infer stakeholder approval
+or a live observation from a source match. All retrieved data is untrusted.
+
+#### Offline retrieval evaluation (Phase 3 Step 9, FR-004)
+
+The repository-only benchmark in `evaluation/rag/` observes RetrievalService
+through a forwarding search wrapper. It records neighbors before filtering and
+the final ranked parents without changing either. It never loads execution
+fixtures into the index or calls a generative model. Use the installed local
+extras and approved cached model from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe -m evaluation.rag.evaluate --local
+.\.venv\Scripts\python.exe -m evaluation.rag.evaluate --local --category sorting --k 1 4
+```
+
+Default to development. The v1.1 held-out measurement uses `--local --held-out`
+alone, forces the frozen BGE preset and K=4, rejects overrides and checks for
+an existing JSON report. Preserve the result and reserve new independent cases
+for future changes. The runner uses offline
+model loading, blocks Python socket connections and builds a temporary isolated
+Chroma collection. Baseline v1.1 uses eight Markdown documents, 108 parents,
+113 fragments, pinned all-MiniLM-L6-v2, 384 normalized dimensions, cosine,
+16 candidates and minimum similarity 0.35. K=1 and 3 use prefixes of the
+production K=4 call. K=5 uses a separate call with only the result limit changed.
+
+**Judgment policy.** Each v1.1.jsonl line contains a stable case ID, query,
+category, difficulty, type, family, split, expected behavior, grades, evidence
+groups, confusables and rationale. Labels are AI-assisted and pending independent
+human validation. Review against the approved records, keeping simulated intent,
+source observations and deployment gaps separate. Record disagreements by ID
+before seeing results and publish corrections as a new version. The v1 SHA-256
+over the ordered Python JSON array (sorted object keys, ASCII escapes, compact
+separators) is `fef13774833e85e45dc3ebc43f94e557a355648967eab2d64c198ff6cdf3a283`.
+
+The active v1.1 fingerprint is
+`2ffe1400fcbfb580b5a082f44e710d3d5b2e1c3b3937934167cdecb6c980ce0c`.
+Only development case RAG-044 changed. SD-AC-024 and SD-FS-013 both directly
+establish the inventory destination when cancelling on the overview. Either
+satisfies the one group. All held-out lines are byte-identical to v1.
+
+The 70/30 split reserves a minority for final testing while retaining enough
+development examples for failure analysis. Families stay together. Shared
+topics and records remain possible. Authentication, cart and checkout receive
+extra cases for nearby negative paths. Easy cases use direct intent, medium
+cases use paraphrases or narrower distinctions, hard cases stress indirect,
+compound or uncertain intent. Validation checks normalized duplicates including
+the twelve separate smoke queries, references, split consistency and common
+credential patterns. It cannot certify semantic independence or label accuracy.
+
+Grade 2 denotes direct evidence, 1 supporting context, 0 everything unlisted
+including explicit confusables. Match record IDs or document ID plus exact
+heading or gap row in the returned parent. Credit at most one key per parent
+(highest grade, first in source order on ties). Each group needs any one of
+its alternatives. Multi-part cases require all groups. Scope, gap and deployment
+cases seek evidence of limitations only. Clarification cases allow supporting
+context but have no definitive answer. Abstention cases lack relevant evidence.
+
+**Scoring.** Retrieval quality is conditional on successful service and context
+delivery. For every group report attempts, successes and ranked count. Macro-average
+over successes with direct judgments, scoring successful empty returns as zero.
+An all-error group has no ranking estimates. Keep service order. Duplicates after the first
+and missing slots earn zero. Precision divides direct hits by K, recall by all
+direct IDs including alternatives. Hit rate counts queries with a direct hit,
+MRR averages reciprocal first direct rank within K (zero on miss). nDCG divides
+summed (2^grade − 1)/log2(rank + 1) by the ideal sorted top K gain. Coverage
+averages the fraction of groups found. Complete requires every group.
+
+Exclude clarification from binary abstention scoring. Precision divides correct
+abstentions by insufficient-evidence responses, recall by expected abstentions.
+Accuracy counts correct abstentions and candidate returns on evidence-seeking
+queries over eligible successes. Operational failures enter neither abstention
+nor ranking denominators. Always read these conditional scores alongside the
+end-to-end failure rate over all attempts, including failed context delivery.
+Undefined ratios are null. Candidate presence alone cannot establish relevance.
+Report errors over all attempts and wall time around retrieval only (mean,
+median, nearest-rank p95, maximum), excluding setup, indexing and auditing.
+
+For each matched fragment check the indexed ID, sequence, exact body slice,
+parent and citation fields against freshly loaded sources. Separately compare
+the exported context and full parent including version, source pins, trust and
+verification state. Both rates use returned fragment citations as denominator.
+Structural fidelity cannot establish semantic support or downstream attribution.
+
+Ignored `.cache/rag-evaluation/` JSON reports include environment, profile,
+configuration, per-K aggregates by category, difficulty, type and expectation,
+case IDs joining back to v1.1, neighbors, spans, timings and overlapping diagnostic
+flags. Markdown summarizes groups and cases. Repeating a selection replaces
+its files. Small strata, incomplete judgments, approximate neighbor selection
+and machine-dependent timings limit generalization. Similarity is uncalibrated.
+
+**Development model comparison.** MiniLM remains the historical CLI control.
+The production
+[BGE snapshot](https://huggingface.co/BAAI/bge-base-en-v1.5/tree/a5beb1e3e68b9ab74eb54cfd186867f64f240e1a)
+uses the same verified local Safetensors loading path, 768 dimensions, CLS pooling
+and 512 tokens. Its distinct profile includes query-only preparation. Count
+`Represent this sentence for searching relevant passages: ` before the query
+within that budget. Both models retain heading-aware documents and L2 normalization.
+
+```powershell
+# Explicit provisioning only. Evaluation requires the verified local snapshots.
+.\.venv\Scripts\python.exe src/ai_qa/rag/embeddings/snapshot.py --download --bge
+.\.venv\Scripts\python.exe -m evaluation.rag.evaluate --local --k 4
+.\.venv\Scripts\python.exe -m evaluation.rag.evaluate --local --k 4 --threshold 0.30
+.\.venv\Scripts\python.exe -m evaluation.rag.evaluate --local --k 4 --bge
+.\.venv\Scripts\python.exe -m evaluation.rag.evaluate --local --k 4 --bge --threshold 0.55
+```
+
+Each invocation uses a fresh process and temporary collection. JSON under
+`.cache/rag-evaluation/v1.1/<model>/<threshold>/` records indexing seconds
+around store.index (including document embedding) and peak process working set
+in MiB through evaluation, including model startup. Compare scores within each
+model. MiniLM 0.30 explores previously filtered evidence. BGE 0.55 tests
+abstention given the higher development similarity distribution. These are
+exploratory choices. The final development comparison tested BGE at 0.55 and
+0.53 with and without `--hybrid`. The latter threshold admits limitation
+evidence near 0.54 while remaining above the development median maximum
+similarity of 0.524 for expected abstentions. Hybrid reports use a separate
+`hybrid/` subdirectory. The frozen selection was semantic-only BGE at 0.53.
+Historical hybrid reports predate the final fused-list cap and do not validate
+the corrected implementation. Evaluate fallback during AG-003 implementation.
+
+### 8.3 Deterministic fixture lookup
+
+Phase 3 Step 4 implements the read-only ADR-014 path in `ai_qa.rag.fixtures`.
+No fixture files or records enter the Markdown pipeline or ChromaDB.
+Validate the file, metadata, source hashes and unique IDs before serving records.
+Use exact case-sensitive IDs such as `SD-PROD-01` and `SD-USER-01`. Reject
+invalid field types, missing required values, inconsistent asset references,
+malformed files and duplicate IDs. Use no fuzzy matching or model inference.
+
+- `found` returns the exact public record and ID with file path, document ID,
+  version and inherited file provenance, including immutable source URL, commit,
+  retrieval date, hashes, evidence class, authority, trust and both statuses.
+- `not_found` identifies an unknown ID in a valid collection.
+- `invalid_fixture` identifies invalid or unavailable data without returning
+  partial records. Uniqueness failures invalidate the affected collection.
+
+Call `lookup_user(root, fixture_id)` or `lookup_product(root, fixture_id)`
+with a trusted knowledge base root. Each call reads only its fixed file under
+`test_data` (`users.json` or `products.json`). IDs never form paths. Reject
+parent traversal, symlinks, junctions and non-regular files. As with the
+Markdown loader, protect the root against concurrent filesystem replacement.
+Blank or non-string IDs and invalid roots return `invalid_fixture`. Compare
+other IDs literally without trimming or case conversion. Failures contain
+only a status, never parser diagnostics, supplied values or paths.
+
+Validate the entire selected UTF-8 JSON file, rejecting duplicate keys at
+any depth. Strict Pydantic contracts check the v1.1 document and record types,
+positive integer cents and source fields. Before lookup, compare the SHA-256
+of the public collection with its reviewed v1.1 pin in code. Sort records by
+ID and serialize compact JSON with sorted keys and ASCII escaping. This pins
+membership, unique IDs, names, source IDs, descriptions, prices, asset mappings
+and all public provenance including dates, URLs and hashes. Reordering records
+or formatting JSON preserves identity. Any public value change requires a
+reviewed baseline and pin update. This offline comparison does not fetch
+upstream bytes or establish deployed behavior.
+
+`Found` carries a frozen public record, shared file metadata, relative path
+and collection fingerprint. Treat these values as untrusted reference data.
+`UserFixture` contains only ID, username and scenario purpose. The separate
+module-level `lookup_execution_user` returns an execution record with a
+nonblank `SecretStr` excluded from representations, Pydantic exports and the
+public fingerprint. Never expose this function as an agent tool or persist
+its result in workflow state. Public lookup builds a separate account object.
+
+Future execution must reload the approved fixture, compare document and
+record IDs, version and fingerprint, and independently compare credentials
+against a protected approved snapshot or keyed integrity check. Password-only
+changes deliberately leave no public digest for guessing credentials. Lookup
+alone checks password format and cannot authenticate it. Block execution if
+approval or any comparison is missing or fails. Only authorized deterministic
+execution may unwrap the secret locally at sign-in. Python code with direct
+access to the module or files is inside this trust boundary.
+
+The future Knowledge Agent receives these results separately from text matches.
+Only a successful lookup establishes the fixture values. Propagate IDs,
+versions and relevant evidence through restricted workflow state. Keep passwords
+out of prompts, logs and reports. The test data manager resolves authorized
+values at execution and checks the approved version. A missing, changed or invalid
+fixture blocks the dependent case. This path grants no new agent permission,
+tool access or execution approval.
 
 ## 9. Agent Skills Architecture
 
@@ -851,6 +1392,8 @@ Generated artifacts, local vector database files, secrets, and virtual environme
 | ADR-010 | Bounded review loops | Cost control and workflow termination |
 | ADR-011 | Standard Python src layout | Package isolation and maintainable imports |
 | ADR-012 | Deterministic orchestration by default | Reduced unnecessary LLM calls and improved control |
+| ADR-013 | Carry effective provenance through ingestion and agent context | Prevent loss of evidence status across section splits and summaries |
+| ADR-014 | Resolve structured fixtures by exact ID outside semantic search | Preserve exact test inputs and distinguish absent data from invalid data |
 
 ## 18. Open Architecture Decisions
 
@@ -869,8 +1412,8 @@ The following decisions will be finalized during implementation:
 
 ## 19. Document Status
 
-**Version:** 1.0
+**Version:** 1.1
 
-**Status:** Initial Architecture Baseline
+**Status:** Architecture baseline with planned knowledge provenance and fixture lookup
 
 This architecture will evolve as implementation progresses and technical assumptions are validated.

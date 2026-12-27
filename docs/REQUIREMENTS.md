@@ -57,12 +57,14 @@ The system shall process project documentation and prepare it for semantic retri
 
 **Acceptance Criteria:**
 
-- AC-003.1: Markdown documents can be loaded.
+- AC-003.1: Only knowledge base Markdown enters semantic ingestion. JSON test fixtures are validated separately and excluded from embeddings and the vector index.
 - AC-003.2: Documents are divided into configurable text chunks.
 - AC-003.3: Embeddings are generated for document chunks.
 - AC-003.4: Embeddings and metadata are stored in ChromaDB.
 - AC-003.5: Source document identifiers and section information are preserved.
 - AC-003.6: Repeated ingestion does not create unintended duplicate records.
+- AC-003.7: Each chunk inherits its document ID, version, path, evidence class, verification and deployment status, stakeholder authority, trust classification and source references. Section overrides apply before splitting. A chunk cannot cross a provenance boundary.
+- AC-003.8: Missing or invalid metadata, unresolved source references and ambiguous overrides produce a reported ingestion failure for the affected document. No affected chunk is indexed.
 
 ### FR-004 — Knowledge Retrieval
 
@@ -78,6 +80,9 @@ The Knowledge Agent shall retrieve relevant documentation using RAG.
 - AC-004.4: Missing or insufficient knowledge is explicitly reported.
 - AC-004.5: Retrieved documentation is treated as reference data rather than executable instructions.
 - AC-004.6: Conflicting documentation is identified and reported when detected.
+- AC-004.7: Each excerpt delivered to an agent includes its effective AC-003.7 metadata, section, record ID when present and chunk ID. A summary retains the provenance of each contributing excerpt. Simulated expectations and source checks cannot be presented as official approval or verified live behavior.
+- AC-004.8: The controlled knowledge interface resolves JSON fixtures by exact stable ID independently of semantic search. A successful result contains the exact validated record, fixture ID, file path, document ID, version, source provenance and verification status.
+- AC-004.9: An absent ID returns `not_found`. Invalid or duplicate data returns `invalid_fixture`. Neither supplies guessed or partial values. A link, mention or similarity match cannot satisfy a fixture request.
 
 ### FR-005 — Agent Skills
 
@@ -139,6 +144,7 @@ The Test Designer shall generate structured test cases based on requirements, re
 - AC-008.6: Each test case includes preconditions, test steps, test data, expected results, and priority.
 - AC-008.7: Generated test cases conform to a predefined Pydantic schema.
 - AC-008.8: Unsupported expected results are flagged instead of being presented as confirmed requirements.
+- AC-008.9: Cases relying on JSON fixtures reference the resolved IDs and versions. Missing or invalid fixture evidence blocks the affected case from execution pending resolution.
 
 ### FR-009 — Test Case Review
 
@@ -483,6 +489,6 @@ All requirements are initially marked as Planned.
 
 Implementation and verification status will be tracked throughout development.
 
-**Document version:** 1.0
+**Document version:** 1.1
 
-**Status:** Initial Requirements Baseline
+**Status:** Requirements baseline with planned knowledge provenance and fixture lookup
