@@ -38,6 +38,17 @@ Not every agent requires LLM-based reasoning. Deterministic components are prefe
 | AG-007 | Execution Agent | Deterministic |
 | AG-008 | Result Analyst | Hybrid |
 
+### Runtime skill assignment (FR-005)
+
+The orchestrator has no runtime skill. For AG-002 through AG-008, trusted
+workflow code selects the role's single registered skill through
+`SkillLoader.for_agent`. Each role's Skill section below identifies its file.
+Choose optional references explicitly for the task. Record the skill name and
+content fingerprint with the run, including the selected reference filenames.
+Never log the instruction body. If loading fails, report the sanitized category
+and block the affected role. Skill text cannot expand the permission matrix,
+approve execution or replace validation. See architecture section 9.
+
 ## 4. AG-001 — Orchestrator
 
 ### Purpose

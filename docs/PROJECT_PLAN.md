@@ -190,6 +190,10 @@ checks and evaluation of optional hybrid fallback. See [technical debt](TECHNICA
 
 ### Phase 4 — Agent Skills
 
+**Complete.** Seven repository-controlled procedures and the offline loader
+cover FR-005. Agent dispatch, permission enforcement and recording skill
+fingerprints in workflow state remain integration work for later phases.
+
 - Define specialized agent skills.
 - Implement skill discovery and loading.
 - Associate skills with agent responsibilities.
@@ -292,6 +296,6 @@ The project is considered successful when:
 
 **Status:** In Development
 
-**Current Phase:** Phase 3 complete. Phase 4 (Agent Skills) awaits approval.
+**Current Phase:** Phase 4 complete. Phase 5 (MCP Integration) awaits approval.
 
 **Target:** Deliver a functional, documented, and evaluated MVP by the end of December 2026.

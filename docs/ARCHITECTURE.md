@@ -1138,7 +1138,62 @@ skills/
     └── SKILL.md
 ```
 
-The application implements a Skill Loader responsible for discovering, validating, and loading authorized skill content.
+### 9.1 Runtime skill loading (ADR-005, FR-005)
+
+Phase 4 implements `ai_qa.skill_loader` independently of LangGraph, LLM
+providers and tool adapters. Supply the repository's `skills/` directory
+as trusted application configuration. Include that directory alongside
+the application when deploying from a wheel.
+
+```python
+from ai_qa.skill_loader import AGENT_SKILLS, SkillLoader
+
+loader = SkillLoader("skills")
+installed = loader.discover()
+if set(installed) != set(AGENT_SKILLS.values()):
+    raise RuntimeError("incomplete_skill_registry")
+
+design = loader.for_agent("AG-005", references=("decision-table.md",))
+review = loader.load("test-review")
+```
+
+Discovery validates immediate skill directories, rejects unknown entries,
+duplicate names and folder mismatches, and returns sorted identifiers.
+It can inspect a partial installation. Check completeness at startup as above.
+Use `load` for trusted application lookups and `for_agent` with the authenticated
+workflow role for agent dispatch. The immutable registry maps AG-002 through
+AG-008 to their specified skill. AG-001 has no skill. Neither model output nor
+external data may select the root, acting role, skill ID or reference files.
+
+The local SKILL.md profile uses UTF-8 Markdown and a restricted YAML header.
+Between exact `---` lines provide one unquoted `name` and one unquoted
+`description`, each on a single line. Names are registered lowercase slugs
+of at most 64 characters. Use a short English description beginning with a
+letter (up to 1,024 characters, simple prose punctuation). The loader rejects
+unknown keys, duplicate keys, YAML directives, tags, aliases and empty bodies.
+This intentionally small format needs no general YAML evaluator.
+
+Loading returns an immutable Skill with name, description, instructions,
+ordered (filename, text) reference pairs and a SHA-256 fingerprint. The digest
+covers the full definition including metadata and the selected filename/content
+pairs sorted by name, encoded as compact ASCII-escaped JSON with CRLF normalized
+to LF. It identifies the supplied context for traceability. It cannot certify
+the author's identity or authorize execution.
+
+References are optional direct files under the selected skill's `references/`
+directory. Specify a tuple of distinct lowercase slug filenames ending in
+`.md`. Links in text are never followed. Defaults allow four references
+(`max_references`), 8,192 bytes each (`reference_bytes`) and 32,768 bytes
+for the entire load including metadata (`max_bytes`). Limits apply to source
+bytes before newline normalization. Set `max_references=0` to disable them.
+
+The loader checks directory components and regular files, rejecting symlinks,
+Windows reparse points and multiply linked files. Keep the reviewed tree stable
+and read-only during loading. These checks do not isolate concurrent hostile
+filesystem writers. On SkillLoadError stop the affected role and report the
+fixed category without paths or contents. Never substitute another role's skill.
+
+### 9.2 Enforcement and integration
 
 Skills may include:
 
@@ -1153,7 +1208,12 @@ Skills are not automatically loaded by LangGraph.
 
 Runtime agent skills are separate from GitHub Copilot development instructions.
 
-The execution skill documents supported procedures but does not authorize an LLM to bypass deterministic execution controls.
+The loader returns text only. It never interprets scripts, authorizes tools,
+changes routing or updates workflow state. Application code enforces destination
+and action allowlists, deterministic validation, QA review and explicit human
+approval of the exact generated suite version. AG-007 uses its skill as
+procedural documentation only. Runtime enforcement belongs to deterministic
+Python code. The loader does not implement these later workflow gates.
 
 ## 10. MCP Architecture
 
