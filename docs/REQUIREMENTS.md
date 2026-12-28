@@ -112,6 +112,9 @@ The system shall communicate with external tools through the Model Context Proto
 - AC-006.4: Tool responses can be processed by the application.
 - AC-006.5: Connection failures and tool execution errors are handled.
 - AC-006.6: Unauthorized tools cannot be invoked through the agent tool interface.
+- AC-006.7: Reject duplicate or malformed tool definitions and validate each call against the discovered input schema and application policy.
+- AC-006.8: Bound discovery, action duration and returned content. Release the isolated stdio session after success, failure, timeout or cancellation.
+- AC-006.9: Exclude application credentials from the server environment and raw tool content from diagnostics.
 
 ### FR-007 — Browser Exploration
 
@@ -127,6 +130,15 @@ The Browser Explorer shall inspect the application under test using Playwright M
 - AC-007.4: Observed application behavior is recorded.
 - AC-007.5: Observations are distinguished from documented expected behavior.
 - AC-007.6: Exploration is restricted by configurable action and execution limits.
+- AC-007.7: Check authorized destinations before and after interactions. Stop on unexpected tabs or navigation and reject redirects across the approved SauceDemo routes.
+
+Phase 5 supports valid and invalid demo authentication, logout and session
+observations, inventory, details, sorting, cart changes, checkout validation,
+cancellation, review and completion. Require fresh snapshot references,
+approved fixture choices, synthetic checkout input and filtered observations
+as defined in architecture section 10. No arbitrary text or URLs.
+Autonomous planning and workflow observation records belong to AG-004 integration.
+Exploration authorization is independent of test execution approval.
 
 ### FR-008 — Test Case Generation
 

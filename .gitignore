@@ -223,3 +223,4 @@ __marimo__/
 .streamlit/secrets.toml
 # Local IDE settings
 .vscode/
+node_modules/

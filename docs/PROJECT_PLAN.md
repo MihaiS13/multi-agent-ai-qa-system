@@ -200,6 +200,11 @@ fingerprints in workflow state remain integration work for later phases.
 
 ### Phase 5 — MCP Integration
 
+**Complete for authorized SauceDemo exploration.** The pinned stdio client
+and full smoke cover sign-in through checkout, logout and session checks.
+See architecture section 10 for provisioning and DG-009 for live evidence.
+Browser Explorer reasoning and workflow state remain Phase 6 responsibilities.
+
 - Configure Playwright MCP.
 - Implement the Python MCP client.
 - Discover and register available tools.
@@ -296,6 +301,6 @@ The project is considered successful when:
 
 **Status:** In Development
 
-**Current Phase:** Phase 4 complete. Phase 5 (MCP Integration) awaits approval.
+**Current Phase:** Phase 5 integration complete. Phase 6 awaits approval.
 
 **Target:** Deliver a functional, documented, and evaluated MVP by the end of December 2026.

@@ -10,6 +10,20 @@
 | DG-006 | Live deployment | Approved browser exploration records reproducible UI evidence | Open |
 | DG-007 | Token budgets | Step 5 local CPU smoke covered 108 chunks and 80 records with 113 fragments, maximum 236 of 256 tokens | Resolved for v1.1 |
 | DG-008 | Collection compatibility | Step 6 rejects mismatches on open, ingestion and query preflight. Future retrieval must route through this check. | Resolved at storage boundary |
+| DG-009 | MCP exploration scope | The scoped registry, route checks, fixed inputs and filtered observations passed offline checks and the full live smoke. Screenshots remain unavailable. | Resolved |
+| DG-010 | Browser containment | Evaluate OS-level egress controls, pre-decode transport limits, resource quotas and cleanup under forced termination before handling less trusted servers or sites. | Open |
+
+Phase 5 live smoke on Windows with Python 3.14.6 and Node 24.18.0 observed
+empty, mismatched and locked login feedback, successful demo login, four
+sort orders over six entries, Backpack detail access, cart addition and
+removal, both cancellation routes, three missing checkout field errors,
+review amounts, completion feedback and the login form after logout and Back.
+These are representative observations. They do not establish tax accuracy,
+all product variants, server-side session invalidation or durable workflow
+evidence for DG-006. Recheck protocol and
+snapshot compatibility on upgrades, especially the pinned prerelease engine.
+The future workflow must supply the trusted exploration grant and retain
+observation provenance without exposing raw page data.
 
 At Quality Gate 2, review Linux CPU reproducibility, transitive dependency locking
 and retrieval evaluation for subdivided records. Keep relevance testing separate

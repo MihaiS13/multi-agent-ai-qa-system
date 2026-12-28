@@ -379,16 +379,14 @@ Expected fields:
 - Tool permission registry
 - Skill Loader
 
-Initial browser capabilities:
-
-- Navigation
-- Accessibility snapshots
-- Clicking
-- Text input
-- Supported option selection
-- Screenshots
-
-Exact MCP tool names and schemas will be discovered and validated during integration.
+Phase 5 allows direct navigation only to the SauceDemo root. Use filtered
+snapshots and fresh targets for sign-in, inventory, sorting, product details,
+cart changes, checkout validation, cancellation, review, completion and logout.
+Check login again after the single post-logout Back probe. Use only fixture IDs
+and fixed synthetic choices from architecture section 10. Never request raw
+credentials, page text or screenshots. Treat feedback and prices as observations,
+separate from requirements and fixture evidence. Report missing controls or
+unexpected destinations. Discovery grants no permissions. Tab listing is internal.
 
 ### Constraints
 

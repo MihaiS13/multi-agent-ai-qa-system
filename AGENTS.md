@@ -20,9 +20,22 @@ Consult the documents that govern the task.
   the CLI, dependencies, Ruff and pytest.
 
 Flag conflicts between code and documentation. Explain assumptions and ask for
-clarification when a missing decision blocks the task. Explain the rationale and
-obtain approval before changing architecture, adding dependencies or undertaking
-broad refactors. Check Python 3.14 compatibility before adding packages.
+clarification when a missing decision blocks the task. Check Python 3.14
+compatibility before adding packages.
+
+## Implementation autonomy and scope
+
+Exercise technical judgment within approved objectives, requirements, architecture
+and phase scope. Proactively improve quality, reliability, security, maintainability
+and tests without asking about each implementation detail.
+
+Obtain explicit user approval before materially changing functional scope,
+removing, replacing or deferring agreed functionality, making significant
+architectural changes, replacing approved core technologies, changing acceptance
+criteria or established security boundaries, or introducing significant cost or
+infrastructure requirements. Explain the proposed deviation, rationale,
+alternatives and expected impact first. Security improvements must preserve
+approved functionality. Implementation autonomy cannot redefine project objectives.
 
 ## Make focused changes
 

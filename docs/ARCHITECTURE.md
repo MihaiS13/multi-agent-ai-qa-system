@@ -1105,7 +1105,9 @@ against a protected approved snapshot or keyed integrity check. Password-only
 changes deliberately leave no public digest for guessing credentials. Lookup
 alone checks password format and cannot authenticate it. Block execution if
 approval or any comparison is missing or fails. Only authorized deterministic
-execution may unwrap the secret locally at sign-in. Python code with direct
+execution and the separately authorized Phase 5 demo sign-in adapter may
+unwrap a password locally. The latter passes public demo input to the
+trusted local MCP subprocess over stdio, never to a model. Python code with direct
 access to the module or files is inside this trust boundary.
 
 The future Knowledge Agent receives these results separately from text matches.
@@ -1226,25 +1228,116 @@ flowchart LR
     BROWSER <--> AUT[SauceDemo]
 ```
 
-The Python application acts as an MCP client.
+### 10.1 Local provisioning (ADR-006, FR-006)
 
-The Playwright MCP server exposes browser interaction tools.
+Run from the trusted repository root in PowerShell. Use Python 3.14.6 and
+Node.js 24 (verified on 24.18.0). The [official Python SDK](https://github.com/modelcontextprotocol/python-sdk)
+is pinned to `mcp==2.4.1`. The npm lockfile pins [Microsoft Playwright MCP](https://github.com/microsoft/playwright-mcp)
+0.0.88 and its Playwright dependencies at 1.67.0-alpha-2026-12-17.
 
-The initial implementation uses a local MCP server process with standard input/output transport.
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+npm.cmd ci --ignore-scripts --no-audit --no-fund
+$env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\.cache\mcp-browsers"
+node node_modules/playwright/cli.js install chromium --only-shell
+node --test tests/unit/mcp_scope.test.cjs
+```
 
-Tool access is controlled through an application-level allowlist.
+Provisioning downloads browser files into the ignored project cache. The
+runtime expects Chromium headless shell revision 1259. It launches the local
+CLI directly with Node, without npx, installation or shell interpretation.
+Review the SDK, lockfile, negotiated version, tool schemas, output format,
+browser path and trusted page initializer together before upgrades. The
+verified setup is Windows x64. Default pytest uses synthetic sessions and
+a local Python stdio peer and requires neither Node nor a browser.
 
-The Browser Explorer may use authorized tools for:
+### 10.2 Controlled exploration
 
-- Browser navigation
-- Accessibility snapshots
-- UI interactions
-- Screenshots
-- Supported browser observations
+The application supplies the trusted workflow identity and explicit exploration
+decision. A model or page cannot supply either. Use the async context from
+one asyncio task. Never hand a raw MCP session to an agent.
 
-Unsafe arbitrary code execution tools are excluded from the initial implementation.
+```python
+from ai_qa.mcp_integration import HOME, Limits, explore
 
-The MCP client must be integrated into the runtime application rather than used exclusively through the development editor.
+async with explore("AG-004", authorized=exploration_granted, limits=Limits()) as browser:
+    await browser.call("browser_navigate", {"url": HOME})
+    observation = await browser.call("browser_snapshot", {})
+```
+
+The SDK initializes stdio and negotiates protocol 2025-11-25. Require the
+Playwright server identity, pinned engine version and tools capability.
+Discovery accepts up to eight pages of 128 KiB each and 128 tools total.
+Reject repeated cursors, duplicate names, malformed metadata, schema references
+and incompatible input schemas. The common ToolDefinition validates Draft
+2020-12 contracts. Validate arguments again at dispatch against both local
+policy and the discovered schema. Server descriptions cannot grant permissions.
+
+The pinned server advertised 25 tools during discovery. Only these calls pass
+through the AG-004 interface.
+
+| Tool | Accepted arguments |
+|---|---|
+| browser_navigate | Exactly `{"url":"https://www.saucedemo.com/"}` |
+| browser_snapshot | Empty object, no selector or output filename |
+| browser_click | Single-use target from the latest snapshot and current route's control list |
+| browser_type | Target and fixture ID only. The client supplies text and submits on Password |
+| browser_select_option | Inventory sort target and one of the four name or price order labels |
+| browser_navigate_back | Empty object, once after logout. Require return to login |
+
+Only the client can list tabs via `browser_tabs`. Require one current tab
+before and after each operation, initially about:blank. Only the root is a
+direct navigation target. Follow the control graph in `scope.py` from login
+to inventory, six catalog detail routes, cart, checkout information, review
+and completion. Allow validation feedback on the current page. Callers must
+check actual destinations and evidence before declaring success. Unexpected
+tabs, routes, protocol failures and interrupted actions invalidate the session.
+No arbitrary selectors, text, file access, screenshots, code or tab management.
+
+Use `Observation.ref(label, index)` to select among recognized controls.
+For example, pass `{"target": ref, "fixture": "SD-USER-01"}` to browser_type.
+Resolve only SD-USER-01 and SD-USER-02 locally for login. The invalid
+password uses the fixed `invalid` choice. Checkout accepts only `synthetic`
+for first name, last name and postal code. Never log resolved arguments.
+The local server and browser necessarily see input values. Trust the checked
+demo fixtures and installed software. DG-004 still applies to future execution.
+
+Default Limits allow 30 seconds for startup, 20 per action including tab
+checks, 90 total elapsed seconds checked at dispatch and ten agent actions.
+The application must exit the context promptly even if idle. SDK context
+managers close streams and terminate the subprocess with bounded escalation.
+The client discards server stderr, redacts SDK diagnostics and returns fixed
+ExplorationError categories. Only text responses up to 64 KiB of serialized
+result per call are accepted by default. Observation exposes recognized control
+labels and references, fixed feedback categories and displayed monetary
+amounts outside login. Treat these as untrusted observations. Never persist
+raw snapshots containing demo credentials.
+
+### 10.3 Scope and limitations
+
+Each session uses a temporary working directory and an isolated, sandboxed
+headless browser. The SDK inherits a platform allowlist of OS variables.
+Override profile, temp and PATH values. Do not copy application environment
+variables, API keys or .env into server settings. Trust the installed Node,
+packages, browser binaries and repository configuration.
+
+Playwright's origin allowlist alone does not cover redirects. The fixed
+`login_scope.cjs` initializer must signal readiness before navigation. It
+blocks WebSockets, permits intercepted same-origin GET requests only, limits
+document navigation to exact approved SauceDemo routes and fetches with zero redirects. It
+rejects 3xx responses and closes the context on unexpected page, frame,
+navigation or download events. Service workers and WebMCP are disabled.
+Browser event checks can occur after an action starts. These controls do not
+isolate all network activity, prevent DNS changes, constrain a compromised
+server or impose a hard memory bound before SDK decoding. Use separate OS
+and network controls for stronger containment. No private credentials are needed.
+
+Run `.\.venv\Scripts\python.exe -m scripts.mcp_smoke --live` for authorized
+empty login only. Append `--full` for demo authentication, sorting, details,
+cart, validation, cancellation, simulated order completion and logout with a
+Back probe. This allows 110 actions in 240 seconds without an LLM.
+This is integration evidence only. Exploration permission never approves a
+generated test suite or supersedes FR-012 through FR-014.
 
 ## 11. Test Execution Architecture
 
